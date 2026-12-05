@@ -18,7 +18,7 @@ let movies = [], loaded = false, started = false, drag = null;
 const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 3200); };
 const hue = s => { let h = 0; for (const c of String(s)) h = (h*31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const PAL = [["#5c0b12","#14080a"],["#1e3a2e","#0a0f0c"],["#3b2350","#0e0812"],["#4a3410","#120d06"],["#123445","#070d11"],["#5a1f3a","#12070c"]];
-const posterSrc = (m, size) => { const x = m.meta || {}; return TM.img(x.poster || m.poster, size) || TM.ytThumb(x.youtube); };
+const posterSrc = (m, size) => { const x = m.meta || {}; return TM.img(x.poster || m.poster || (m.id && posterCache[m.id]), size) || TM.ytThumb(x.youtube); };
 const poster = (m, size, cls) => { const src = posterSrc(m, size);
   if (src) return `<div class="poster img ${cls || ''}" aria-hidden="true"><img src="${esc(src)}" alt="" loading="lazy"></div>`;
   const p = PAL[hue(m.title) % PAL.length]; const L = (String(m.title || '?').replace(/^(the|a|an)\s+/i,'').trim()[0] || '?').toUpperCase();
@@ -93,24 +93,29 @@ async function loadAll() {
   loaded = true; $('#status').textContent = '';
   render(); renderPageActions(); backfill();
 }
-// Movies saved without a poster (added by hand or before search existed): look them up once and save the match.
+// Posters aren't stored in the database: for titles without one, each phone looks it up on TMDB
+// and remembers the result locally (a few bytes per movie in this browser only).
+let posterCache = {}; try { posterCache = JSON.parse(store.get('dq-posters') || '{}'); } catch {}
 const tried = new Set();
 async function backfill() {
   if (!TM.enabled) return;
+  let changed = false;
   for (const m of movies) {
     const x = m.meta || {};
-    if (x.tmdb || x.youtube || x.poster || tried.has(m.id)) continue;
+    if (x.poster || x.youtube || tried.has(m.id) || posterCache[m.id] !== undefined) continue;
     tried.add(m.id);
     try {
-      const res = await TM.search(m.title); if (!res.length) continue;
+      const res = await TM.search(m.title);
       const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
-      const hit = res.find(r => norm(r.title) === norm(m.title) && (!m.year || r.year === String(m.year))) || res.find(r => norm(r.title) === norm(m.title)) || res.find(r => norm(r.title).includes(norm(m.title)) || norm(m.title).includes(norm(r.title)));
-      if (!hit) continue;
-      const meta = { ...x, tmdb: { id: hit.id, type: hit.type }, poster: hit.poster, overview: x.overview || hit.overview };
-      m.meta = meta; render();
-      await rpc('dq_save_movie', { m: { id: m.id, meta, ...(m.year ? {} : { year: hit.year }) } });
+      const hit = x.tmdb ? res.find(r => r.id === x.tmdb.id && r.type === x.tmdb.type)
+        : res.find(r => norm(r.title) === norm(m.title) && (!m.year || r.year === String(m.year))) || res.find(r => norm(r.title) === norm(m.title))
+          || res.find(r => norm(r.title).includes(norm(m.title)) || norm(m.title).includes(norm(r.title)));
+      posterCache[m.id] = hit && hit.poster ? hit.poster : '';
+      if (hit && !x.tmdb) posterCache[m.id + ':tmdb'] = hit.type + '-' + hit.id;
+      changed = true;
     } catch {}
   }
+  if (changed) { store.set('dq-posters', JSON.stringify(posterCache)); render(); }
 }
 async function save(m, ok) {
   try { await rpc('dq_save_movie', { m }); } catch (err) { toast("Couldn't save that. " + err.message); await loadAll(); return false; }
@@ -235,6 +240,7 @@ async function route() {
     if (!item && !loaded) { $('#page').innerHTML = '<p class="status">Loading…</p>'; await loadAll(); if (n !== pageN) return; item = pageItem(); }
     if (!item) { $('#page').innerHTML = `${back()}<p class="empty">That movie isn't in this queue anymore.</p>`; return; }
     t = item.meta.tmdb && item.meta.tmdb.type; id = item.meta.tmdb && item.meta.tmdb.id;
+    const guess = !t && posterCache[item.id + ':tmdb']; if (guess) { [t, id] = [guess.split('-')[0], Number(guess.split('-')[1])]; }
   } else { t = k.split('-')[0]; id = Number(k.split('-')[1]); }
   pageData = item ? { ...item, providers: null } : null;
   if (pageData) drawPage(); else $('#page').innerHTML = `${back()}<p class="status">Summoning the details…</p>`;
