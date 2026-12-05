@@ -91,7 +91,26 @@ async function loadAll() {
   if (drag) return;
   movies = (d.movies || []).map(m => ({ ...m, meta: (m.meta && typeof m.meta === 'object') ? m.meta : {} }));
   loaded = true; $('#status').textContent = '';
-  render(); renderPageActions();
+  render(); renderPageActions(); backfill();
+}
+// Movies saved without a poster (added by hand or before search existed): look them up once and save the match.
+const tried = new Set();
+async function backfill() {
+  if (!TM.enabled) return;
+  for (const m of movies) {
+    const x = m.meta || {};
+    if (x.tmdb || x.youtube || x.poster || tried.has(m.id)) continue;
+    tried.add(m.id);
+    try {
+      const res = await TM.search(m.title); if (!res.length) continue;
+      const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+      const hit = res.find(r => norm(r.title) === norm(m.title) && (!m.year || r.year === String(m.year))) || res.find(r => norm(r.title) === norm(m.title)) || res.find(r => norm(r.title).includes(norm(m.title)) || norm(m.title).includes(norm(r.title)));
+      if (!hit) continue;
+      const meta = { ...x, tmdb: { id: hit.id, type: hit.type }, poster: hit.poster, overview: x.overview || hit.overview };
+      m.meta = meta; render();
+      await rpc('dq_save_movie', { m: { id: m.id, meta, ...(m.year ? {} : { year: hit.year }) } });
+    } catch {}
+  }
 }
 async function save(m, ok) {
   try { await rpc('dq_save_movie', { m }); } catch (err) { toast("Couldn't save that. " + err.message); await loadAll(); return false; }
