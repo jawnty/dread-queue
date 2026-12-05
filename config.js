@@ -4,5 +4,5 @@ window.DREAD_CONFIG = {
   SUPABASE_URL: "https://krsfhogkfgpmmwrunqaf.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_JPYoIRd9FgkcGfN3tduFgg_6giSiwtX",
   // TMDB API key (v3) for movie search and auto-fill. Leave empty to add movies by hand.
-  TMDB_KEY: ""
+  TMDB_KEY: "8d7d30659588560c57d508a22ba60848"
 };
