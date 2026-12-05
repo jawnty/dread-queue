@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0809">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dread Queue">
+<title>Dread Queue</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pirata+One&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head><body>
+
+<!-- sign-in -->
+<main class="gate" id="gate" hidden>
+ <h1 class="logo">Dread <b>Queue</b></h1>
+ <p id="gate-msg">Your horror watchlist. Sign in with your email and we'll send you a link.</p>
+ <form id="f-email">
+  <label class="k" for="email">Email</label>
+  <input id="email" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com">
+  <button class="pri" type="submit">Send my sign-in link</button>
+ </form>
+ <form id="f-code" hidden>
+  <label class="k" for="code">Or type the code from the email</label>
+  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456">
+  <button type="submit">Sign in with code</button>
+  <button type="button" class="linkish" id="restart">Use a different email</button>
+ </form>
+ <p class="alt" id="gate-note"></p>
+</main>
+
+<!-- app -->
+<div class="wrap" id="app" hidden>
+ <header><h1 class="logo">Dread <b>Queue</b></h1><div class="who"><span id="who"></span><button id="crew">Crew</button></div></header>
+ <section class="marquee" id="mq" aria-live="polite"><div class="empty"><h3>Lights going down…</h3>Loading your queue.</div></section>
+ <nav class="tabs" id="tabs" aria-label="Lists">
+  <a href="#queue" data-v="queue">Up next <span id="n-queue">0</span></a>
+  <a href="#suggested" data-v="suggested">Suggestions <span id="n-suggested">0</span></a>
+  <a href="#watched" data-v="watched">Watched <span id="n-watched">0</span></a>
+ </nav>
+ <div class="tools">
+  <input id="q" type="search" placeholder="Search titles, notes, who suggested…" aria-label="Search">
+  <select id="svc" aria-label="Where to watch"><option value="">Anywhere</option></select>
+  <button id="summon" class="ghost" title="Pick a random movie nobody vetoed">Summon one</button>
+ </div>
+ <p class="status" id="status"></p>
+ <div class="list" id="list"></div>
+</div>
+<button class="pri fab" id="add" hidden>+ Add a movie</button>
+<div class="ov" id="ov" role="dialog" aria-modal="true"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="app.js"></script>
+</body></html>
