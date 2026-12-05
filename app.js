@@ -10,11 +10,12 @@ const okUrl = u => /^https:\/\/[^\s]+$/i.test(String(u || '').trim()) ? String(u
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
 const fmtDate = s => { if (!s) return ''; const [y,m,d] = String(s).split('-').map(Number); return new Date(y, m-1, d).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}); };
 
-let sb = null, me = null, member = null, isAdmin = false;
-let movies = [], members = [], tonightId = null, view = 'queue', q = '', svc = '', loaded = false, openId = null, form = null, started = false;
+const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
+let pass = store.get('dq-pass'), me = store.get('dq-name');
+let movies = [], tonightId = null, view = 'queue', q = '', svc = '', loaded = false, openId = null, form = null, started = false;
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 3200); };
-const nameOf = id => { if (id === me) return 'You'; const m = members.find(x => x.user_id === id); return ((m && (m.name || m.email.split('@')[0])) || 'Someone').split(' ')[0]; };
+const nameOf = who => who === me ? 'You' : (who || 'Someone');
 const hue = s => { let h = 0; for (const c of String(s)) h = (h*31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const PAL = [["#5c0b12","#14080a"],["#1e3a2e","#0a0f0c"],["#3b2350","#0e0812"],["#4a3410","#120d06"],["#123445","#070d11"],["#5a1f3a","#12070c"]];
 const poster = m => { const p = PAL[hue(m.title) % PAL.length]; const L = (String(m.title || '?').replace(/^(the|a|an)\s+/i,'').trim()[0] || '?').toUpperCase();
@@ -29,79 +30,66 @@ const research = m => { const t = encodeURIComponent(m.title + (m.year ? ' ' + m
   <a href="https://letterboxd.com/search/${t}/" target="_blank" rel="noopener">Letterboxd</a>
   <a href="https://www.imdb.com/find/?q=${t}" target="_blank" rel="noopener">IMDb</a>
   <a href="https://www.youtube.com/results?search_query=${t}%20trailer" target="_blank" rel="noopener">Find trailer</a></div>`; };
-const canChange = m => isAdmin || m.added_by === me;
+const canChange = () => true;
 
-/* ---------- sign-in ---------- */
+/* ---------- backend: Supabase functions that check the passcode ---------- */
+async function rpc(fn, args) {
+  const r = await fetch(CFG.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/rpc/' + fn, {
+    method: 'POST', headers: { apikey: CFG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pass, ...args }) });
+  const text = await r.text(); let data = null; try { data = text ? JSON.parse(text) : null; } catch {}
+  if (!r.ok) { const msg = (data && data.message) || ('Error ' + r.status); if (/bad passcode/.test(msg)) lockOut(); throw new Error(msg); }
+  return data;
+}
+
+/* ---------- sign-in: shared passcode + your name ---------- */
 function showGate(msg, note) {
   $('#app').hidden = true; $('#add').hidden = true; $('#gate').hidden = false;
   if (msg) $('#gate-msg').textContent = msg;
   $('#gate-note').textContent = note || '';
+  $('#name').value = me; $('#pass').value = '';
 }
-let pendingEmail = '';
-$('#f-email').addEventListener('submit', async e => {
+function lockOut() { pass = ''; store.set('dq-pass', ''); showGate('The passcode has changed. Enter the new one.'); }
+$('#f-pass').addEventListener('submit', async e => {
   e.preventDefault();
-  const email = $('#email').value.trim().toLowerCase(); if (!email) return;
-  const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Sending…';
-  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-  b.disabled = false; b.textContent = 'Send my sign-in link';
-  if (error) { $('#gate-note').textContent = 'Could not send the email: ' + error.message; return; }
-  pendingEmail = email;
-  $('#f-email').hidden = true; $('#f-code').hidden = false;
-  $('#gate-msg').textContent = `Check ${email} and tap the link. Open it on this phone, in the same browser.`;
-  $('#gate-note').textContent = "Nothing after a minute? Look in spam. Links expire after an hour.";
+  const name = $('#name').value.trim().slice(0, 40), code = $('#pass').value.trim();
+  if (!name || !code) return;
+  const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Checking…';
+  try {
+    pass = code;
+    const ok = await rpc('dq_check', {});
+    if (!ok) { pass = ''; $('#gate-note').textContent = "That passcode isn't right. Ask whoever runs the queue."; return; }
+    me = name; store.set('dq-name', me); store.set('dq-pass', pass); enter();
+  } catch (err) { pass = ''; $('#gate-note').textContent = "Couldn't reach the queue: " + err.message; }
+  finally { b.disabled = false; b.textContent = 'Enter'; }
 });
-$('#f-code').addEventListener('submit', async e => {
-  e.preventDefault();
-  const token = $('#code').value.replace(/\s/g, ''); if (!token) return;
-  const { error } = await sb.auth.verifyOtp({ email: pendingEmail, token, type: 'email' });
-  if (error) $('#gate-note').textContent = 'That code did not work: ' + error.message;
-});
-$('#restart').addEventListener('click', () => { $('#f-code').hidden = true; $('#f-email').hidden = false; $('#gate-note').textContent = ''; });
 
-async function enter(session) {
-  me = session.user.id;
-  const { data, error } = await sb.rpc('claim_membership', { display_name: null });
-  if (error || !data || !data.email) {
-    showGate("You're signed in, but this email isn't on the guest list yet.", `Signed in as ${session.user.email}. Ask John or Carrie to add this email under Crew, then reload.`);
-    $('#f-email').hidden = true; $('#f-code').hidden = true;
-    if (!$('#gate-out')) { const b = document.createElement('button'); b.id = 'gate-out'; b.textContent = 'Sign out'; b.onclick = signOut; $('#gate').append(b); }
-    return;
-  }
-  member = data; isAdmin = data.role === 'admin';
+async function enter() {
   $('#gate').hidden = true; $('#app').hidden = false; $('#add').hidden = false;
-  $('#who').textContent = data.name ? data.name.split(' ')[0] : session.user.email;
-  if (!started) { started = true; await loadAll(); subscribe(); }
+  $('#who').textContent = me;
+  await loadAll();
+  if (!started) { started = true; subscribe(); }
 }
-async function signOut() { await sb.auth.signOut(); location.hash = ''; location.reload(); }
+function signOut() { store.set('dq-pass', ''); pass = ''; closeSheet(); showGate('Signed out. Come back soon.'); }
 
 /* ---------- data ---------- */
 async function loadAll() {
-  const [mv, rx, st, mb] = await Promise.all([
-    sb.from('movies').select('*'),
-    sb.from('reactions').select('movie_id,user_id,pre,post,review'),
-    sb.from('app_state').select('tonight').eq('id', 1).maybeSingle(),
-    sb.from('members').select('email,user_id,name,role,added_at').order('added_at'),
-  ]);
-  if (mv.error) { $('#status').textContent = "Couldn't load the queue. Pull to refresh or reopen the app."; return; }
+  let d;
+  try { d = await rpc('dq_load', {}); } catch (err) { if (pass) $('#status').textContent = "Couldn't load the queue. Check your connection; it will retry."; return; }
   const r = {};
-  for (const x of rx.data || []) (r[x.movie_id] ||= {})[x.user_id] = { pre: x.pre, post: x.post, review: x.review };
-  movies = mv.data.map(m => ({ ...m, where: m.where_to || [], from: m.from_who, r: r[m.id] || {} }));
-  tonightId = st.data ? st.data.tonight : null;
-  members = mb.data || [];
+  for (const x of d.reactions || []) (r[x.movie_id] ||= {})[x.who] = { pre: x.pre, post: x.post, review: x.review };
+  movies = (d.movies || []).map(m => ({ ...m, where: m.where_to || [], from: m.from_who, r: r[m.id] || {} }));
+  tonightId = d.tonight || null;
   loaded = true; $('#status').textContent = '';
   render();
-  if (openId && !form && $('#ov').classList.contains('on') && !document.activeElement?.matches('textarea') && !$('[data-delyes]') && !$('#crew-sheet')) detail(openId);
-  if ($('#crew-sheet') && !document.activeElement?.matches('input')) crew();
+  if (openId && !form && $('#ov').classList.contains('on') && !document.activeElement?.matches('textarea,input') && !$('[data-delyes]')) detail(openId);
 }
-let reloadT;
-const reload = () => { clearTimeout(reloadT); reloadT = setTimeout(loadAll, 250); };
 function subscribe() {
-  sb.channel('dread').on('postgres_changes', { event: '*', schema: 'public' }, reload).subscribe();
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) reload(); });
+  setInterval(() => { if (!document.hidden && pass) loadAll(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && pass) loadAll(); });
 }
-async function write(p, ok) {
-  const { error } = await p;
-  if (error) { toast("Couldn't save that. " + (/row-level|permission/i.test(error.message) ? "You don't have permission for that." : error.message)); return false; }
+async function write(fn, args, ok) {
+  try { await rpc(fn, args); } catch (err) { toast("Couldn't save that. " + err.message); return false; }
   if (ok) toast(ok);
   await loadAll(); return true;
 }
@@ -159,7 +147,7 @@ function detail(id) { const m = movies.find(x => x.id === id); if (!m) return cl
      ${can ? `<button data-edit>Edit</button><button class="ghost" data-del>Delete</button>` : ''}
      <button class="ghost" data-close>Close</button></div>`); }
 
-function editor(m) { form = { where: [...(m?.where || [])] }; openId = m?.id || null; const st = m?.status || (isAdmin ? 'queue' : 'suggested');
+function editor(m) { form = { where: [...(m?.where || [])] }; openId = m?.id || null; const st = m?.status || 'queue';
   openSheet(`<h2>${m ? 'Edit movie' : 'Add a movie'}</h2><form id="f">
   <div class="row"><label for="f-title">Title</label><input id="f-title" required maxlength="120" value="${esc(m?.title || '')}" placeholder="e.g. The Witch"></div>
   <div class="two"><div class="row"><label for="f-year">Year</label><input id="f-year" inputmode="numeric" maxlength="4" value="${esc(m?.year || '')}"></div>
@@ -179,27 +167,24 @@ async function save(e) { e.preventDefault(); const v = id => $('#' + id).value.t
   const data = { title, year: v('f-year').replace(/\D/g,'').slice(0,4), kind: v('f-kind'), where_to: form.where, price: v('f-price'), trailer, rating: v('f-rating'), from_who: v('f-from'), notes: v('f-notes'), status: v('f-status') };
   const id = openId;
   if (id) { const m = movies.find(x => x.id === id); if (data.status === 'watched' && !m.watched_at) data.watched_at = today();
-    if (await write(sb.from('movies').update(data).eq('id', id), 'Saved')) detail(id); }
+    if (await write('dq_save_movie', { m: { id, ...data } }, 'Saved')) detail(id); }
   else { if (data.status === 'watched') data.watched_at = today();
-    if (await write(sb.from('movies').insert({ ...data, added_by: me }), 'Added ' + title)) { closeSheet(); if (data.status !== view) location.hash = data.status; } } }
+    if (await write('dq_save_movie', { m: { ...data, added_by: me } }, 'Added ' + title)) { closeSheet(); if (data.status !== view) location.hash = data.status; } } }
 
 function summon() { const pool = movies.filter(m => m.status === 'queue' && !Object.values(m.r || {}).some(r => r.pre === 'out'));
   if (!pool.length) { toast('Nothing in the queue that nobody vetoed.'); return; }
   const m = pool[Math.floor(Math.random() * pool.length)]; detail(m.id); toast('The queue has chosen: ' + m.title); }
 
-/* ---------- crew (members) ---------- */
+/* ---------- you + sharing ---------- */
 function crew() { openId = null; form = null;
-  openSheet(`<div id="crew-sheet"><h2>The crew</h2><p class="meta">Everyone here can sign in with their email, add movies and vote. Admins can also edit anything and manage the crew.</p>
-  ${members.map(m => `<div class="mrow"><div><b>${esc(m.name || m.email.split('@')[0])}</b>${m.user_id === me ? ' (you)' : ''}<span class="k">${esc(m.email)} · ${m.role === 'admin' ? 'Admin' : 'Friend'}${m.user_id ? '' : ' · not signed in yet'}</span></div>
-    ${isAdmin && m.user_id !== me ? `<button class="ghost" data-rm="${esc(m.email)}">Remove</button>` : ''}</div>`).join('')}
-  ${isAdmin ? `<form id="f-inv" class="sec"><span class="k">Add someone</span>
-    <div class="two"><div class="row"><label for="i-name">Name</label><input id="i-name" maxlength="40" placeholder="Dana"></div>
-    <div class="row"><label for="i-role">Role</label><select id="i-role"><option value="friend">Friend</option><option value="admin">Admin</option></select></div></div>
-    <div class="row"><label for="i-email">Email</label><input id="i-email" type="email" required placeholder="dana@example.com"></div>
-    <button class="pri" type="submit">Add to the crew</button>
-    <p class="sample">Then send them this app's link. They sign in with that email, no password needed.</p></form>` : ''}
-  <form id="f-me" class="sec"><div class="row"><label for="me-name">Your name</label><input id="me-name" maxlength="40" value="${esc(member?.name || '')}"></div><button type="submit">Save name</button></form>
-  <div class="acts"><button class="ghost" id="signout">Sign out</button><button class="ghost" data-close>Close</button></div></div>`); }
+  const people = [...new Set([...movies.map(m => m.added_by), ...movies.flatMap(m => Object.keys(m.r || {}))].filter(Boolean))];
+  openSheet(`<div id="crew-sheet"><h2>The crew</h2>
+  <p class="meta">Anyone with the link and the passcode can join. They enter their own name, which is how their votes and takes show up.</p>
+  ${people.length ? `<p>${people.map(p => `<span class="chip">${esc(p)}</span>`).join(' ')}</p>` : ''}
+  <div class="row"><span class="k">Invite a friend</span><button type="button" id="copylink">Copy the app link</button><span class="sample">Then text them the passcode.</span></div>
+  <form id="f-me" class="sec"><div class="row"><label for="me-name">Your name</label><input id="me-name" maxlength="40" value="${esc(me)}"></div><button type="submit">Save name</button>
+  <p class="sample">Changing your name starts fresh votes under the new name.</p></form>
+  <div class="acts"><button class="ghost" id="signout">Sign out on this phone</button><button class="ghost" data-close>Close</button></div></div>`); }
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
@@ -208,30 +193,28 @@ document.addEventListener('click', async e => {
   if (b.id === 'add') return editor(null);
   if (b.id === 'crew') return crew();
   if (b.id === 'signout') return signOut();
+  if (b.id === 'copylink') { try { await navigator.clipboard.writeText(location.origin + location.pathname); toast('Link copied'); } catch { toast(location.origin + location.pathname); } return; }
   if (b.id === 'summon' || 'summon' in d) return summon();
   if (d.open) return detail(d.open);
   if ('close' in d) return closeSheet();
   if (d.svc) { const i = form.where.indexOf(d.svc); i < 0 ? form.where.push(d.svc) : form.where.splice(i, 1); b.setAttribute('aria-pressed', i < 0); return; }
-  if (d.rm) { if (await write(sb.from('members').delete().eq('email', d.rm), 'Removed')) crew(); return; }
-  if (d.tonight) { await write(sb.from('app_state').update({ tonight: d.tonight }).eq('id', 1), 'Pinned for tonight'); if (openId) closeSheet(); return; }
-  if ('untonight' in d) { const id = openId; await write(sb.from('app_state').update({ tonight: null }).eq('id', 1), 'Unpinned'); detail(id); return; }
-  if (d.watched) { if (d.watched === tonightId) await sb.from('app_state').update({ tonight: null }).eq('id', 1);
-    await write(sb.from('movies').update({ status: 'watched', watched_at: today() }).eq('id', d.watched), 'Logged. Now give your verdict.'); detail(d.watched); return; }
+  if (d.tonight) { await write('dq_set_tonight', { movie: d.tonight }, 'Pinned for tonight'); if (openId) closeSheet(); return; }
+  if ('untonight' in d) { const id = openId; await write('dq_set_tonight', { movie: null }, 'Unpinned'); detail(id); return; }
+  if (d.watched) { if (d.watched === tonightId) await rpc('dq_set_tonight', { movie: null }).catch(() => {});
+    await write('dq_save_movie', { m: { id: d.watched, status: 'watched', watched_at: today() } }, 'Logged. Now give your verdict.'); detail(d.watched); return; }
   const id = openId; if (!id) return; const m = movies.find(x => x.id === id); if (!m) return;
-  if (d.vote) { const cur = ((m.r || {})[me] || {})[d.vote]; await write(sb.from('reactions').upsert({ movie_id: id, user_id: me, [d.vote]: cur === d.val ? '' : d.val, updated_at: new Date().toISOString() }, { onConflict: 'movie_id,user_id' })); detail(id); return; }
-  if (b.id === 'saverev') { await write(sb.from('reactions').upsert({ movie_id: id, user_id: me, review: $('#myrev').value.trim().slice(0, 2000), updated_at: new Date().toISOString() }, { onConflict: 'movie_id,user_id' }), 'Take saved'); return; }
-  if (d.st) { const u = { status: d.st }; if (d.st === 'watched' && id === tonightId) await sb.from('app_state').update({ tonight: null }).eq('id', 1); if (d.st === 'watched' && !m.watched_at) u.watched_at = today(); await write(sb.from('movies').update(u).eq('id', id), d.st === 'watched' ? 'Logged. Now give your verdict.' : 'Moved to Up next'); detail(id); return; }
+  if (d.vote) { const cur = ((m.r || {})[me] || {})[d.vote]; await write('dq_react', { movie: id, person: me, ['p_' + d.vote]: cur === d.val ? '' : d.val }); detail(id); return; }
+  if (b.id === 'saverev') { await write('dq_react', { movie: id, person: me, p_review: $('#myrev').value.trim().slice(0, 2000) }, 'Take saved'); return; }
+  if (d.st) { const u = { status: d.st }; if (d.st === 'watched' && id === tonightId) await rpc('dq_set_tonight', { movie: null }).catch(() => {}); if (d.st === 'watched' && !m.watched_at) u.watched_at = today(); await write('dq_save_movie', { m: { id, ...u } }, d.st === 'watched' ? 'Logged. Now give your verdict.' : 'Moved to Up next'); detail(id); return; }
   if ('edit' in d) return editor(m);
   if ('del' in d) { openSheet(`<h2>Delete “${esc(m.title)}”?</h2><p class="meta">This removes it and everyone's votes and takes. It can't be undone.</p><div class="acts"><button class="pri" data-delyes>Delete it</button><button data-back>Keep it</button></div>`); openId = id; return; }
   if ('back' in d) return detail(id);
-  if ('delyes' in d) { if (await write(sb.from('movies').delete().eq('id', id), 'Deleted')) closeSheet(); }
+  if ('delyes' in d) { if (await write('dq_delete_movie', { movie: id }, 'Deleted')) closeSheet(); }
 });
 document.addEventListener('submit', async e => {
   if (e.target.id === 'f') return save(e);
-  if (e.target.id === 'f-inv') { e.preventDefault(); const email = $('#i-email').value.trim().toLowerCase(); if (!email) return;
-    if (await write(sb.from('members').upsert({ email, name: $('#i-name').value.trim(), role: $('#i-role').value }), 'Added ' + email)) crew(); }
-  if (e.target.id === 'f-me') { e.preventDefault(); const { data, error } = await sb.rpc('claim_membership', { display_name: $('#me-name').value.trim() });
-    if (error) toast("Couldn't save your name."); else { member = data; $('#who').textContent = (data.name || '').split(' ')[0]; toast('Name saved'); await loadAll(); crew(); } }
+  if (e.target.id === 'f-me') { e.preventDefault(); const n = $('#me-name').value.trim().slice(0, 40); if (!n) return;
+    me = n; store.set('dq-name', me); $('#who').textContent = me; toast('Name saved'); render(); crew(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#ov').classList.contains('on')) closeSheet(); if (e.key === 'Enter' && e.target.classList?.contains('card')) detail(e.target.dataset.open); });
 $('#q').addEventListener('input', e => { q = e.target.value; render(); });
@@ -240,15 +223,11 @@ $('#svc').innerHTML += SVC.map(s => `<option>${esc(s)}</option>`).join('');
 window.addEventListener('hashchange', setView);
 
 /* ---------- start ---------- */
-if (!window.supabase || !CFG.SUPABASE_URL || /YOUR-/.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY)) {
+if (!CFG.SUPABASE_URL || /YOUR-/.test(CFG.SUPABASE_URL + CFG.SUPABASE_ANON_KEY)) {
   showGate('Almost there.', 'This copy of the app has no database yet. Fill in config.js with your Supabase URL and key (see README).');
-  $('#f-email').hidden = true;
+  $('#f-pass').hidden = true;
 } else {
-  sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, { auth: { flowType: 'implicit', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-  sb.auth.onAuthStateChange((evt, session) => {
-    if (session) setTimeout(() => enter(session), 0);
-    else if (evt === 'SIGNED_OUT' || evt === 'INITIAL_SESSION') showGate();
-  });
   setView();
+  if (pass && me) enter(); else showGate();
 }
 }

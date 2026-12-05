@@ -98,3 +98,4 @@ textarea{min-height:84px;resize:vertical}
 .who button{min-height:36px;padding:0 12px;font-size:13px;margin-left:6px}
 body{padding-bottom:env(safe-area-inset-bottom)}
 .fab{bottom:calc(20px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}

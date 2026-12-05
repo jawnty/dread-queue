@@ -18,17 +18,13 @@
 <!-- sign-in -->
 <main class="gate" id="gate" hidden>
  <h1 class="logo">Dread <b>Queue</b></h1>
- <p id="gate-msg">Your horror watchlist. Sign in with your email and we'll send you a link.</p>
- <form id="f-email">
-  <label class="k" for="email">Email</label>
-  <input id="email" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com">
-  <button class="pri" type="submit">Send my sign-in link</button>
- </form>
- <form id="f-code" hidden>
-  <label class="k" for="code">Or type the code from the email</label>
-  <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456">
-  <button type="submit">Sign in with code</button>
-  <button type="button" class="linkish" id="restart">Use a different email</button>
+ <p id="gate-msg">Your crew's horror watchlist. Enter the passcode to come in.</p>
+ <form id="f-pass">
+  <label class="k" for="name">Your name</label>
+  <input id="name" autocomplete="given-name" maxlength="40" required placeholder="John">
+  <label class="k" for="pass">Passcode</label>
+  <input id="pass" type="password" autocomplete="current-password" required placeholder="The secret word">
+  <button class="pri" type="submit">Enter</button>
  </form>
  <p class="alt" id="gate-note"></p>
 </main>
@@ -55,6 +51,5 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
 <script src="app.js"></script>
 </body></html>
