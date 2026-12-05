@@ -43,7 +43,7 @@ const serviceLink = (svc, title) => SERVICE_SEARCH[svc] ? SERVICE_SEARCH[svc](en
 
 async function search(q) {
   const d = await get('/search/multi', { query: q, include_adult: 'false', language: 'en-US', page: '1' });
-  return (d.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 10).map(x => ({
+  return (d.results || []).filter(x => x.media_type === 'movie' || x.media_type === 'tv').slice(0, 12).map(x => ({
     id: x.id, type: x.media_type,
     title: x.title || x.name || '',
     year: String(x.release_date || x.first_air_date || '').slice(0, 4),
@@ -77,6 +77,7 @@ async function details(type, id) {
     trailer: pick ? 'https://www.youtube.com/watch?v=' + pick.key : '',
     rating: d.vote_count > 20 ? 'TMDB ' + Number(d.vote_average).toFixed(1) : '',
     where_to: where,
+    providers: prov,
     meta: {
       tmdb: { id: Number(id), type },
       poster: okPath(d.poster_path),

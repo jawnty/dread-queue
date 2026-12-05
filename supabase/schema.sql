@@ -35,6 +35,7 @@ create table if not exists public.dq_movies (
   added_at    timestamptz not null default now()
 );
 alter table public.dq_movies add column if not exists meta jsonb not null default '{}'::jsonb;
+alter table public.dq_movies add column if not exists pos double precision;
 
 -- One row per person per movie, keyed by the name they entered.
 create table if not exists public.dq_reactions (
@@ -108,20 +109,32 @@ begin
       notes      = coalesce(m->>'notes', notes),
       status     = coalesce(m->>'status', status),
       watched_at = case when m ? 'watched_at' then (m->>'watched_at')::date else watched_at end,
-      meta       = case when jsonb_typeof(m->'meta') = 'object' then m->'meta' else meta end
+      meta       = case when jsonb_typeof(m->'meta') = 'object' then m->'meta' else meta end,
+      pos        = coalesce((m->>'pos')::double precision, pos)
     where id = (m->>'id')::uuid and queue_id = q
     returning id into new_id;
   else
-    insert into dq_movies (queue_id, title, year, kind, where_to, price, trailer, rating, from_who, notes, status, watched_at, added_by, meta)
+    insert into dq_movies (queue_id, title, year, kind, where_to, price, trailer, rating, from_who, notes, status, watched_at, added_by, meta, pos)
     values (q, m->>'title', coalesce(m->>'year',''), coalesce(m->>'kind','Feature'),
             array(select jsonb_array_elements_text(coalesce(m->'where_to','[]'::jsonb))),
             coalesce(m->>'price',''), coalesce(m->>'trailer',''), coalesce(m->>'rating',''),
             coalesce(m->>'from_who',''), coalesce(m->>'notes',''), coalesce(m->>'status','queue'),
             (m->>'watched_at')::date, left(coalesce(m->>'added_by',''), 40),
-            case when jsonb_typeof(m->'meta') = 'object' then m->'meta' else '{}'::jsonb end)
+            case when jsonb_typeof(m->'meta') = 'object' then m->'meta' else '{}'::jsonb end,
+            coalesce((m->>'pos')::double precision, (select coalesce(max(pos), 0) + 1 from dq_movies where queue_id = q)))
     returning id into new_id;
   end if;
   return new_id;
+end $$;
+
+-- Save the queue order: ids in the order they should appear.
+create or replace function public.dq_reorder(pass text, ids uuid[]) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare q uuid := dq_need(pass);
+begin
+  update dq_movies d set pos = t.ord
+    from unnest(ids) with ordinality as t(id, ord)
+   where d.id = t.id and d.queue_id = q;
 end $$;
 
 create or replace function public.dq_delete_movie(pass text, movie uuid) returns void
@@ -154,7 +167,7 @@ end $$;
 
 grant execute on function public.dq_check(text), public.dq_load(text), public.dq_save_movie(text, jsonb),
   public.dq_delete_movie(text, uuid), public.dq_react(text, uuid, text, text, text, text),
-  public.dq_set_tonight(text, uuid) to anon, authenticated;
+  public.dq_set_tonight(text, uuid), public.dq_reorder(text, uuid[]) to anon, authenticated;
 
 -- >>> YOUR QUEUES: one line per queue, as ('Queue name', 'its passcode').
 -- Use a different passcode for each. Share each passcode only with that queue's crew.

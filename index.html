@@ -31,23 +31,21 @@
 
 <!-- app -->
 <div class="wrap" id="app" hidden>
- <header><div><h1 class="logo">Dread <b>Queue</b></h1><p class="qname" id="qname"></p></div><div class="who"><span id="who"></span><button id="crew">Crew</button></div></header>
+ <header><div><h1 class="logo"><a href="#" class="home">Dread <b>Queue</b></a></h1><p class="qname" id="qname"></p></div><div class="who"><span id="who"></span><button id="crew">Crew</button></div></header>
  <nav class="tabs qtabs" id="queues" aria-label="Queues" hidden></nav>
- <section class="marquee" id="mq" aria-live="polite"><div class="empty"><h3>Lights going down…</h3>Loading your queue.</div></section>
- <nav class="tabs" id="tabs" aria-label="Lists">
-  <a href="#queue" data-v="queue">Up next <span id="n-queue">0</span></a>
-  <a href="#suggested" data-v="suggested">Suggestions <span id="n-suggested">0</span></a>
-  <a href="#watched" data-v="watched">Watched <span id="n-watched">0</span></a>
- </nav>
- <div class="tools">
-  <input id="q" type="search" placeholder="Search titles, notes, who suggested…" aria-label="Search">
-  <select id="svc" aria-label="Where to watch"><option value="">Anywhere</option></select>
-  <button id="summon" class="ghost" title="Pick a random movie nobody vetoed">Summon one</button>
- </div>
- <p class="status" id="status"></p>
- <div class="list" id="list"></div>
+
+ <section id="home">
+  <div class="searchbar"><input id="s-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search a movie or show to add…" aria-label="Search movies and shows"></div>
+  <div id="s-res" class="results" aria-live="polite"></div>
+  <p class="status" id="status"></p>
+  <h2 class="sect" id="q-head">Up next</h2>
+  <ol class="queue" id="queue"></ol>
+  <details class="watched" id="w-box"><summary id="w-head">Watched</summary><ol class="queue" id="watched"></ol></details>
+  <p class="credit">Movie data from TMDB. This app uses the TMDB API but is not endorsed or certified by TMDB. Streaming data by JustWatch.</p>
+ </section>
+
+ <section id="page" hidden></section>
 </div>
-<button class="pri fab" id="add" hidden>+ Add a movie</button>
 <div class="ov" id="ov" role="dialog" aria-modal="true"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast" role="status"></div>
 

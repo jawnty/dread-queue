@@ -102,18 +102,54 @@ body{padding-bottom:env(safe-area-inset-bottom)}
 .qname{margin:4px 0 0;font-size:13px;font-weight:800;color:var(--bulb)}
 .qtabs{position:static;background:none;padding-top:10px}
 .qtabs a[aria-current=page]{background:var(--red2);border-color:var(--red);color:#fff}
-/* real posters + search */
+/* ---------- simplified app (search + queue + movie page) ---------- */
+.logo a{color:inherit;text-decoration:none}
 .poster.img{background:#1a1214}
 .poster.img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.poster.yt img{object-fit:cover;object-position:center}
-.poster.img::after{background:linear-gradient(180deg,transparent 65%,#000c)}
-.results{display:grid;gap:6px;margin:6px 0 4px}
-.hit{display:grid;grid-template-columns:46px minmax(0,1fr);gap:12px;align-items:center;text-align:left;border-radius:12px;padding:8px;min-height:72px;height:auto;line-height:1.3;background:var(--s2)}
-.hit img,.hit .noimg{width:46px;aspect-ratio:2/3;border-radius:5px;object-fit:cover;background:#2b1d1f;display:block}
-.hit b{display:block;font-size:16px}
-.hit .meta{display:block;margin:2px 0}
-.hit .syn{display:block;font-size:13px;font-weight:400;color:var(--mut)}
-.pre{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:start;margin:8px 0 4px}
-.pre img{width:72px;border-radius:6px;display:block}
-.pre .meta{margin:0}
-#wtw .acts{margin-top:6px}
+.poster.img::after{background:linear-gradient(180deg,transparent 70%,#000a)}
+.searchbar{position:sticky;top:0;z-index:6;padding:10px 0;background:linear-gradient(var(--bg) 85%,transparent)}
+.searchbar input{min-height:54px;font-size:17px;border-radius:16px;padding:12px 16px 12px 46px;border-color:#5a2a2f;
+ background:var(--s1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a89a8e' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") 15px 50%/20px no-repeat}
+.searchbar input:focus{border-color:var(--red)}
+.results{display:grid;gap:6px;margin:0 0 10px}
+.hit{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--s2);border:1px solid var(--line);border-radius:14px;padding:6px 8px 6px 6px}
+.hl{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;color:inherit;text-decoration:none;min-height:60px}
+.hl img,.hl .noimg{width:44px;aspect-ratio:2/3;border-radius:5px;object-fit:cover;background:#2b1d1f;display:block}
+.hl b{display:block;font-size:16px;line-height:1.25}
+.hl .meta{display:block;margin:2px 0 0}
+.hit .add{min-height:40px;padding:0 14px;font-size:14px}
+.have{font-size:13px;font-weight:700;color:var(--fog);padding:0 8px;white-space:nowrap}
+.sect{font:400 28px/1.1 'Pirata One',serif;margin:18px 0 8px}
+.queue{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.qi{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:4px;background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:6px 10px 6px 2px;touch-action:pan-y;position:relative}
+.qi.drag{z-index:5;border-color:var(--red);box-shadow:0 16px 40px #000c;background:var(--s2)}
+.qi.done{grid-template-columns:auto minmax(0,1fr);padding-left:6px}
+.qi.done .qt b{text-decoration:line-through;text-decoration-color:#d61f2c99;color:var(--mut)}
+.qi.done .poster{opacity:.55}
+.handle{background:none;border:0;min-height:44px;width:36px;padding:0;color:#7d6a6c;cursor:grab;touch-action:none}
+.handle svg{width:22px;height:22px}
+.chk{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:none;border:0;display:grid;place-items:center}
+.chk svg{width:26px;height:26px;padding:3px;border-radius:8px;border:2px solid #6b4a4d;color:transparent;transition:background .15s,border-color .15s}
+.chk[aria-checked=true] svg,.chkrow[aria-checked=true] .chk svg{background:var(--red);border-color:var(--red);color:#fff}
+.qlink{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:center;color:inherit;text-decoration:none;min-height:66px}
+.poster.sm{width:44px;border-radius:5px;font-size:20px;box-shadow:none}
+.qt b{display:block;font:400 21px/1.15 'Pirata One',serif}
+.qt .meta{display:block;margin:2px 0 0}
+.queue .empty{list-style:none}
+.watched{margin-top:22px}
+.watched summary{font:400 24px/1.2 'Pirata One',serif;cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--mut)}
+.watched[open] summary{margin-bottom:8px}
+.credit{font-size:13px;color:#7d6f66;margin:32px 0 0;text-align:center}
+/* movie page */
+.back{margin:6px 0 12px;padding:0 12px}
+.mp{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr);gap:18px;align-items:start}
+.poster.big{width:100%;border-radius:10px;font-size:64px}
+.mp-t{font:400 clamp(32px,8vw,46px)/1.05 'Pirata One',serif;margin:0 0 6px;text-wrap:balance}
+.mp-info .chips{margin:8px 0}
+.mp-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chkrow{padding:0 16px 0 4px;gap:4px}
+.chkrow .chk{width:34px;height:34px;min-height:34px}
+.mp-ov{font-size:17px;line-height:1.6;color:#e2d8ca;margin:18px 0}
+.btn.wide{width:100%;margin:4px 0 6px;min-height:52px;font-size:16px}
+#page .sec .acts{margin-top:8px}
+@media(max-width:420px){.mp{grid-template-columns:minmax(0,120px) minmax(0,1fr);gap:14px}}
