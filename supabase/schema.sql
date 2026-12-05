@@ -34,6 +34,7 @@ create table if not exists public.dq_movies (
   added_by    text not null default '',
   added_at    timestamptz not null default now()
 );
+alter table public.dq_movies add column if not exists meta jsonb not null default '{}'::jsonb;
 
 -- One row per person per movie, keyed by the name they entered.
 create table if not exists public.dq_reactions (
@@ -106,16 +107,18 @@ begin
       from_who   = coalesce(m->>'from_who', from_who),
       notes      = coalesce(m->>'notes', notes),
       status     = coalesce(m->>'status', status),
-      watched_at = case when m ? 'watched_at' then (m->>'watched_at')::date else watched_at end
+      watched_at = case when m ? 'watched_at' then (m->>'watched_at')::date else watched_at end,
+      meta       = case when jsonb_typeof(m->'meta') = 'object' then m->'meta' else meta end
     where id = (m->>'id')::uuid and queue_id = q
     returning id into new_id;
   else
-    insert into dq_movies (queue_id, title, year, kind, where_to, price, trailer, rating, from_who, notes, status, watched_at, added_by)
+    insert into dq_movies (queue_id, title, year, kind, where_to, price, trailer, rating, from_who, notes, status, watched_at, added_by, meta)
     values (q, m->>'title', coalesce(m->>'year',''), coalesce(m->>'kind','Feature'),
             array(select jsonb_array_elements_text(coalesce(m->'where_to','[]'::jsonb))),
             coalesce(m->>'price',''), coalesce(m->>'trailer',''), coalesce(m->>'rating',''),
             coalesce(m->>'from_who',''), coalesce(m->>'notes',''), coalesce(m->>'status','queue'),
-            (m->>'watched_at')::date, left(coalesce(m->>'added_by',''), 40))
+            (m->>'watched_at')::date, left(coalesce(m->>'added_by',''), 40),
+            case when jsonb_typeof(m->'meta') = 'object' then m->'meta' else '{}'::jsonb end)
     returning id into new_id;
   end if;
   return new_id;

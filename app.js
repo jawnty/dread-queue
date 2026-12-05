@@ -21,18 +21,26 @@ const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display =
 const nameOf = who => who === me ? 'You' : (who || 'Someone');
 const hue = s => { let h = 0; for (const c of String(s)) h = (h*31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
 const PAL = [["#5c0b12","#14080a"],["#1e3a2e","#0a0f0c"],["#3b2350","#0e0812"],["#4a3410","#120d06"],["#123445","#070d11"],["#5a1f3a","#12070c"]];
-const poster = m => { const p = PAL[hue(m.title) % PAL.length]; const L = (String(m.title || '?').replace(/^(the|a|an)\s+/i,'').trim()[0] || '?').toUpperCase();
+const TM = window.DQ_TMDB || { enabled: false, img: () => '', ytThumb: () => '', serviceLink: () => '', tmdbUrl: () => '' };
+const posterImg = (m, size) => { const meta = m.meta || {}; return TM.img(meta.poster, size || 'w342') || TM.ytThumb(meta.youtube); };
+const poster = (m, size) => { const src = posterImg(m, size);
+  if (src) return `<div class="poster img${m.meta && m.meta.youtube && !m.meta.poster ? ' yt' : ''}" aria-hidden="true"><img src="${esc(src)}" alt="" loading="lazy"><small>${esc(m.kind || 'Feature')}</small></div>`;
+  const p = PAL[hue(m.title) % PAL.length]; const L = (String(m.title || '?').replace(/^(the|a|an)\s+/i,'').trim()[0] || '?').toUpperCase();
   return `<div class="poster" style="background:radial-gradient(90% 70% at 30% 20%,${p[0]},${p[1]})" aria-hidden="true">${esc(L)}<small>${esc(m.kind || 'Feature')}</small></div>`; };
 const chips = m => (m.where || []).map(s => `<span class="chip${s === 'Rent / buy' ? ' rent' : ''}">${esc(s)}${s === 'Rent / buy' && m.price ? ' · ' + esc(m.price) : ''}</span>`).join('');
 const score = m => Object.values(m.r || {}).reduce((a, r) => a + ({in:2, maybe:1, out:-3}[r.pre] || 0), 0);
 const votes = (m, post) => { const e = Object.entries(m.r || {}).filter(([,r]) => post ? r.post : r.pre);
   return e.length ? `<div class="votes">${e.map(([id,r]) => { const v = post ? r.post : r.pre; return `<span class="v"><b>${esc(nameOf(id))}</b> <span class="v-${esc(v)}">${esc((post ? POST : PRE)[v] || '')}</span></span>`; }).join('')}</div>` : ''; };
-const research = m => { const t = encodeURIComponent(m.title + (m.year ? ' ' + m.year : '')); return `<div class="links">
-  <a href="https://www.justwatch.com/us/search?q=${t}" target="_blank" rel="noopener">Where to stream</a>
-  <a href="https://www.rottentomatoes.com/search?search=${t}" target="_blank" rel="noopener">Rotten Tomatoes</a>
-  <a href="https://letterboxd.com/search/${t}/" target="_blank" rel="noopener">Letterboxd</a>
-  <a href="https://www.imdb.com/find/?q=${t}" target="_blank" rel="noopener">IMDb</a>
-  <a href="https://www.youtube.com/results?search_query=${t}%20trailer" target="_blank" rel="noopener">Find trailer</a></div>`; };
+const research = m => { const t = encodeURIComponent(m.title + (m.year ? ' ' + m.year : '')); const x = m.meta || {};
+  const a = (href, label) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`;
+  return `<div class="links">
+  ${x.homepage ? a(x.homepage, 'Official site') : ''}
+  ${x.imdb ? a('https://www.imdb.com/title/' + x.imdb + '/', 'IMDb') : a('https://www.imdb.com/find/?q=' + t, 'IMDb')}
+  ${a('https://www.rottentomatoes.com/search?search=' + t, 'Rotten Tomatoes')}
+  ${a('https://letterboxd.com/search/' + t + '/', 'Letterboxd')}
+  ${x.tmdb ? a(TM.tmdbUrl(x.tmdb), 'TMDB') : ''}
+  ${okUrl(m.trailer) ? '' : a('https://www.youtube.com/results?search_query=' + t + '%20trailer', 'Find trailer')}
+  ${x.tmdb ? '' : a('https://www.justwatch.com/us/search?q=' + t, 'Where to stream')}</div>`; };
 const canChange = () => true;
 
 /* ---------- backend: Supabase functions that check the passcode ---------- */
@@ -96,7 +104,7 @@ async function loadAll() {
   try { d = await rpc('dq_load', {}); } catch (err) { if (pass) $('#status').textContent = "Couldn't load the queue. Check your connection; it will retry."; return; }
   const r = {};
   for (const x of d.reactions || []) (r[x.movie_id] ||= {})[x.who] = { pre: x.pre, post: x.post, review: x.review };
-  movies = (d.movies || []).map(m => ({ ...m, where: m.where_to || [], from: m.from_who, r: r[m.id] || {} }));
+  movies = (d.movies || []).map(m => ({ ...m, meta: (m.meta && typeof m.meta === 'object') ? m.meta : {}, where: m.where_to || [], from: m.from_who, r: r[m.id] || {} }));
   tonightId = d.tonight || null;
   loaded = true; $('#status').textContent = '';
   render();
@@ -151,6 +159,8 @@ function detail(id) { const m = movies.find(x => x.id === id); if (!m) return cl
   const revs = Object.entries(m.r || {}).filter(([i,r]) => r.review && i !== me);
   openSheet(`<div class="det-top">${poster(m)}<div><h2>${esc(m.title)}</h2><p class="meta">${esc([m.year,m.kind,m.rating].filter(Boolean).join(' · '))}</p><div class="chips">${chips(m)}</div>
     <p class="meta" style="margin-top:8px">Added by ${esc(nameOf(m.added_by))}${m.from ? ' · suggested by ' + esc(m.from) : ''}${w && m.watched_at ? ' · watched ' + esc(fmtDate(m.watched_at)) : ''}</p></div></div>
+    ${about(m)}
+    <div class="sec" id="wtw">${whereToWatch(m, null)}</div>
     ${m.notes ? `<div class="sec"><span class="k">Buzz and notes</span><p class="notes">${esc(m.notes)}</p></div>` : ''}
     <div class="sec"><span class="k">${w ? 'Your verdict' : 'Are you in?'}</span>
      <div class="tog" style="margin-top:6px">${Object.entries(w ? POST : PRE).map(([k,v]) => `<button data-vote="${w ? 'post' : 'pre'}" data-val="${k}" aria-pressed="${(w ? mine.post : mine.pre) === k}">${v}</button>`).join('')}</div>
@@ -158,15 +168,76 @@ function detail(id) { const m = movies.find(x => x.id === id); if (!m) return cl
      ${w ? `<div class="row"><label for="myrev">Your take</label><textarea id="myrev" maxlength="2000" placeholder="What got under your skin? What fell flat?">${esc(mine.review || '')}</textarea><button id="saverev" style="justify-self:start">Save take</button></div>` : ''}
      ${revs.map(([i,r]) => `<div class="rev"><span class="k">${esc(nameOf(i))}${r.post ? ' · ' + esc(POST[r.post] || '') : ''}</span>${esc(r.review)}</div>`).join('')}
     </div>
-    <div class="sec"><span class="k">Research</span>${tr ? `<p><a class="btn pri" href="${esc(tr)}" target="_blank" rel="noopener">Watch trailer</a></p>` : ''}${research(m)}</div>
+    <div class="sec"><span class="k">Trailer and research</span>${tr ? `<p><a class="btn pri" href="${esc(tr)}" target="_blank" rel="noopener">Watch trailer</a></p>` : ''}${research(m)}</div>
     <div class="acts">
      ${can ? `${m.status !== 'queue' ? `<button data-st="queue">${w ? 'Back to queue' : 'Add to queue'}</button>` : ''}${!w ? `<button class="pri" data-st="watched">We watched it</button>` : ''}` : ''}
      ${!w && m.id !== tonightId ? `<button data-tonight="${esc(m.id)}">Make it tonight's</button>` : ''}${m.id === tonightId ? `<button data-untonight>Unpin tonight</button>` : ''}
      ${can ? `<button data-edit>Edit</button><button class="ghost" data-del>Delete</button>` : ''}
-     <button class="ghost" data-close>Close</button></div>`); }
+     <button class="ghost" data-close>Close</button></div>`);
+  liveProviders(m); }
 
-function editor(m) { form = { where: [...(m?.where || [])] }; openId = m?.id || null; const st = m?.status || 'queue';
-  openSheet(`<h2>${m ? 'Edit movie' : 'Add a movie'}</h2><form id="f">
+function about(m) { const x = m.meta || {}; const bits = [x.runtime ? (x.tmdb && x.tmdb.type === 'tv' ? x.runtime + ' min episodes' : Math.floor(x.runtime / 60) ? `${Math.floor(x.runtime / 60)} h ${x.runtime % 60} min` : x.runtime + ' min') : '', x.seasons ? x.seasons + (x.seasons > 1 ? ' seasons' : ' season') : '', (x.genres || []).join(', '), x.channel ? 'by ' + x.channel : ''].filter(Boolean);
+  if (!x.overview && !bits.length) return '';
+  return `<div class="sec">${bits.length ? `<p class="meta">${esc(bits.join(' · '))}</p>` : ''}${x.overview ? `<p class="notes">${esc(x.overview)}</p>` : ''}</div>`; }
+
+// Where to watch: buttons straight to each service, from live data when we have it.
+const provCache = {};
+function whereToWatch(m, live) {
+  const svcs = live ? [...new Set(live.stream.map(p => p.svc).filter(Boolean))] : (m.where || []).filter(s => s !== 'Rent / buy' && TM.serviceLink(s, m.title));
+  const btn = s => `<a class="btn" href="${esc(TM.serviceLink(s, m.title))}" target="_blank" rel="noopener">Open in ${esc(s)}</a>`;
+  const other = live ? live.stream.filter(p => !p.svc).map(p => p.name) : [];
+  const rent = live ? [...new Set([...live.rent, ...live.buy].map(p => p.name))] : [];
+  const all = live && live.link ? `<a href="${esc(live.link)}" target="_blank" rel="noopener">All watch options</a>` : '';
+  if (!svcs.length && !other.length && !rent.length && !all) return `<span class="k">Where to watch</span><p class="sample">${live ? 'Not streaming in the US right now.' : 'No services saved yet.'}</p>`;
+  return `<span class="k">Where to watch${live ? ' right now' : ''}</span>
+    ${svcs.length ? `<div class="acts" style="margin-top:6px">${svcs.map(btn).join('')}</div>` : ''}
+    ${other.length ? `<p class="meta">Also streaming on ${esc(other.join(', '))}</p>` : ''}
+    ${rent.length ? `<p class="meta">Rent or buy: ${esc(rent.slice(0, 6).join(', '))}${m.price ? ' · ' + esc(m.price) : ''}</p>` : ''}
+    ${all ? `<div class="links">${all}</div>` : ''}${live ? '<p class="sample">Streaming data from JustWatch, via TMDB.</p>' : ''}`; }
+async function liveProviders(m) {
+  const t = m.meta && m.meta.tmdb; if (!TM.enabled || !t || !t.id) return;
+  try {
+    const live = provCache[t.type + t.id] ||= await TM.providers(t.type, t.id);
+    live.stream.forEach(p => { p.svc = TM.serviceOf(p.name); });
+    if (openId === m.id && $('#wtw')) $('#wtw').innerHTML = whereToWatch(m, live);
+  } catch {}
+}
+
+/* ---------- add: search first, then a pre-filled form ---------- */
+let searchT, searchN = 0;
+function picker() { openId = null; form = null;
+  openSheet(`<h2>Add a movie</h2>
+  <div class="row"><label for="s-q">${TM.enabled ? 'Search movies and shows, or paste a YouTube link' : 'Paste a YouTube link, or add it by hand'}</label>
+   <input id="s-q" type="search" autocomplete="off" placeholder="${TM.enabled ? 'e.g. Hereditary' : 'https://youtube.com/…'}"></div>
+  <div id="s-res" class="results" aria-live="polite"></div>
+  <div class="acts"><button type="button" id="manual">Add by hand instead</button><button type="button" class="ghost" data-close>Cancel</button></div>
+  ${TM.enabled ? '<p class="sample">Movie data from TMDB. This app uses the TMDB API but is not endorsed or certified by TMDB.</p>' : ''}`);
+  $('#s-q').focus(); }
+async function runSearch(q) {
+  const n = ++searchN, R = $('#s-res'); if (!R) return;
+  q = q.trim();
+  if (TM.ytId(q)) { R.innerHTML = '<p class="sample">Reading the video…</p>'; const y = await TM.youtube(q); if (n === searchN && y) editor(y); return; }
+  if (!TM.enabled || q.length < 2) { R.innerHTML = ''; return; }
+  R.innerHTML = '<p class="sample">Searching…</p>';
+  try {
+    const res = await TM.search(q); if (n !== searchN) return;
+    if (!res.length) { R.innerHTML = '<p class="sample">No matches. Try another spelling, or add it by hand.</p>'; return; }
+    res.sort((a, b) => b.horror - a.horror);
+    R.innerHTML = res.map(x => `<button type="button" class="hit" data-pick="${esc(x.type)}:${Number(x.id)}">
+      ${x.poster ? `<img src="${esc(TM.img(x.poster, 'w92'))}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
+      <span><b>${esc(x.title)}</b><span class="meta">${esc([x.year, x.type === 'tv' ? 'Series' : 'Movie'].filter(Boolean).join(' · '))}</span><span class="syn">${esc(x.overview.slice(0, 110))}${x.overview.length > 110 ? '…' : ''}</span></span></button>`).join('');
+  } catch (err) { if (n === searchN) R.innerHTML = `<p class="sample">${esc(err.message)} You can still add it by hand.</p>`; }
+}
+async function pick(type, id) {
+  const dup = movies.find(m => m.meta && m.meta.tmdb && m.meta.tmdb.id === id && m.meta.tmdb.type === type);
+  if (dup) { toast('Already on the list'); return detail(dup.id); }
+  $('#s-res').innerHTML = '<p class="sample">Getting the details…</p>';
+  try { editor(await TM.details(type, id)); } catch (err) { toast(err.message); }
+}
+
+function editor(m) { form = { where: [...(m?.where || m?.where_to || [])], meta: m?.meta || {} }; openId = m?.id || null; const st = m?.status || 'queue'; const isNew = !m?.id;
+  const img = m && posterImg(m, 'w185');
+  openSheet(`<h2>${isNew ? 'Add a movie' : 'Edit movie'}</h2>${img ? `<div class="pre"><img src="${esc(img)}" alt=""><p class="meta">${esc((m.meta && m.meta.overview || '').slice(0, 220))}${(m.meta && m.meta.overview || '').length > 220 ? '…' : ''}</p></div>` : ''}<form id="f">${isNew && m ? `<div class="acts" style="margin:4px 0 8px"><button class="pri" type="submit">Add to the list</button><span class="sample">Everything below is filled in. Change anything you like.</span></div>` : ''}
   <div class="row"><label for="f-title">Title</label><input id="f-title" required maxlength="120" value="${esc(m?.title || '')}" placeholder="e.g. The Witch"></div>
   <div class="two"><div class="row"><label for="f-year">Year</label><input id="f-year" inputmode="numeric" maxlength="4" value="${esc(m?.year || '')}"></div>
    <div class="row"><label for="f-kind">Type</label><select id="f-kind">${KINDS.map(k => `<option${(m?.kind || 'Feature') === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div></div>
@@ -174,15 +245,15 @@ function editor(m) { form = { where: [...(m?.where || [])] }; openId = m?.id || 
   <div class="row"><label for="f-price">Rent or buy price, if any</label><input id="f-price" maxlength="40" value="${esc(m?.price || '')}" placeholder="$5.99 rent on Apple"></div>
   <div class="row"><label for="f-trailer">Trailer or video link</label><input id="f-trailer" type="url" maxlength="500" value="${esc(m?.trailer || '')}" placeholder="https://youtube.com/…"></div>
   <div class="row"><label for="f-rating">Ratings</label><input id="f-rating" maxlength="80" value="${esc(m?.rating || '')}" placeholder="RT 91% · IMDb 7.3 · Letterboxd 3.8"></div>
-  <div class="two"><div class="row"><label for="f-from">Suggested by</label><input id="f-from" maxlength="60" value="${esc(m?.from || '')}" placeholder="Dana, a podcast, Reddit"></div>
+  <div class="two"><div class="row"><label for="f-from">Suggested by</label><input id="f-from" maxlength="60" value="${esc(m?.from || m?.from_who || '')}" placeholder="Dana, a podcast, Reddit"></div>
    <div class="row"><label for="f-status">List</label><select id="f-status">${[['queue','Up next'],['suggested','Suggestions'],['watched','Watched']].map(([k,v]) => `<option value="${k}"${st === k ? ' selected' : ''}>${v}</option>`).join('')}</select></div></div>
   <div class="row"><label for="f-notes">Buzz and notes</label><textarea id="f-notes" maxlength="2000" placeholder="Why it's on the list, review snippets, content warnings…">${esc(m?.notes || '')}</textarea></div>
-  <div class="acts"><button class="pri" type="submit">${m ? 'Save changes' : 'Add to the list'}</button><button type="button" class="ghost" data-close>Cancel</button></div></form>`);
-  $('#f-title').focus(); }
+  <div class="acts"><button class="pri" type="submit">${isNew ? 'Add to the list' : 'Save changes'}</button><button type="button" class="ghost" data-close>Cancel</button></div></form>`);
+  if (!m) $('#f-title').focus(); }
 
 async function save(e) { e.preventDefault(); const v = id => $('#' + id).value.trim(); const title = v('f-title'); if (!title) return;
   const trailer = v('f-trailer'); if (trailer && !okUrl(trailer)) { toast('Trailer link should start with https://'); return; }
-  const data = { title, year: v('f-year').replace(/\D/g,'').slice(0,4), kind: v('f-kind'), where_to: form.where, price: v('f-price'), trailer, rating: v('f-rating'), from_who: v('f-from'), notes: v('f-notes'), status: v('f-status') };
+  const data = { title, year: v('f-year').replace(/\D/g,'').slice(0,4), kind: v('f-kind'), where_to: form.where, price: v('f-price'), trailer, rating: v('f-rating'), from_who: v('f-from'), notes: v('f-notes'), status: v('f-status'), meta: form.meta || {} };
   const id = openId;
   if (id) { const m = movies.find(x => x.id === id); if (data.status === 'watched' && !m.watched_at) data.watched_at = today();
     if (await write('dq_save_movie', { m: { id, ...data } }, 'Saved')) detail(id); }
@@ -211,7 +282,9 @@ function crew() { openId = null; form = null;
 document.addEventListener('click', async e => {
   if (e.target === $('#ov')) { closeSheet(); return; }
   const b = e.target.closest('button,[data-open],[data-q]'); if (!b) return; const d = b.dataset;
-  if (b.id === 'add') return editor(null);
+  if (b.id === 'add') return picker();
+  if (b.id === 'manual') { const q = $('#s-q') ? $('#s-q').value.trim() : ''; editor(null); if (q && !TM.ytId(q)) $('#f-title').value = q; return; }
+  if (d.pick) { const [t, i] = d.pick.split(':'); return pick(t === 'tv' ? 'tv' : 'movie', Number(i)); }
   if (b.id === 'crew') return crew();
   if (b.id === 'signout') return signOut();
   if (d.q) { e.preventDefault(); if (!cur || d.q !== cur.id) switchTo(d.q); else if ($('#ov').classList.contains('on')) closeSheet(); return; }
@@ -241,6 +314,7 @@ document.addEventListener('submit', async e => {
     me = n; store.set('dq-name', me); $('#who').textContent = me; toast('Name saved'); render(); crew(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#ov').classList.contains('on')) closeSheet(); if (e.key === 'Enter' && e.target.classList?.contains('card')) detail(e.target.dataset.open); });
+document.addEventListener('input', e => { if (e.target.id === 's-q') { clearTimeout(searchT); const v = e.target.value; searchT = setTimeout(() => runSearch(v), TM.ytId(v) ? 0 : 350); } });
 $('#q').addEventListener('input', e => { q = e.target.value; render(); });
 $('#svc').addEventListener('change', e => { svc = e.target.value; render(); });
 $('#svc').innerHTML += SVC.map(s => `<option>${esc(s)}</option>`).join('');

@@ -15,6 +15,9 @@ A shared horror watchlist for phones. It has your queue, suggestions from friend
 
 Then open the site, type your name and a passcode, and you're in. To open your second queue, go to **Crew › Open another queue**. To invite someone, send them the link and the passcode for the queue they should see.
 
+## Movie search (optional)
+Search, posters, synopsis, trailers and live "where to watch" come from [TMDB](https://www.themoviedb.org) (streaming data by JustWatch). Get a free API key at TMDB › Settings › API and put it in `config.js` as `TMDB_KEY`. Without a key, you can still paste YouTube links or add movies by hand. If your database was set up before this feature, run [`supabase/update-1-search.sql`](supabase/update-1-search.sql) once in the SQL Editor.
+
 ## Changing a passcode or adding a queue
 Run this in Supabase's SQL Editor. An existing name changes that queue's passcode; a new name creates a new queue:
 ```sql
