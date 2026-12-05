@@ -11,7 +11,10 @@ const today = () => { const d = new Date(); return d.getFullYear() + '-' + Strin
 const fmtDate = s => { if (!s) return ''; const [y,m,d] = String(s).split('-').map(Number); return new Date(y, m-1, d).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}); };
 
 const store = { get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } }, set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} } };
-let pass = store.get('dq-pass'), me = store.get('dq-name');
+let queues = []; try { queues = JSON.parse(store.get('dq-queues') || '[]'); } catch {}
+let cur = queues.find(x => x.id === store.get('dq-cur')) || queues[0] || null;
+let pass = cur ? cur.pass : '', me = store.get('dq-name');
+const saveQueues = () => { store.set('dq-queues', JSON.stringify(queues)); store.set('dq-cur', cur ? cur.id : ''); };
 let movies = [], tonightId = null, view = 'queue', q = '', svc = '', loaded = false, openId = null, form = null, started = false;
 
 const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 3200); };
@@ -49,28 +52,43 @@ function showGate(msg, note) {
   $('#gate-note').textContent = note || '';
   $('#name').value = me; $('#pass').value = '';
 }
-function lockOut() { pass = ''; store.set('dq-pass', ''); showGate('The passcode has changed. Enter the new one.'); }
+function lockOut() { const name = cur ? cur.name : 'this queue'; forget(); showGate(`The passcode for ${name} has changed. Enter the new one.`); }
+function forget() { if (cur) queues = queues.filter(x => x.id !== cur.id); cur = queues[0] || null; pass = cur ? cur.pass : ''; saveQueues(); }
+async function join(code) {
+  const prev = pass; pass = code;
+  let q; try { q = await rpc('dq_check', {}); } catch (err) { pass = prev; throw err; }
+  if (!q) { pass = prev; return null; }
+  queues = queues.filter(x => x.id !== q.id).concat({ id: q.id, name: q.name, pass: code });
+  cur = queues.find(x => x.id === q.id); saveQueues(); return q;
+}
+function switchTo(id) { cur = queues.find(x => x.id === id) || cur; pass = cur.pass; saveQueues(); movies = []; tonightId = null; loaded = false; openId = null; closeSheet(); renderQueues(); render(); loadAll(); }
+function renderQueues() {
+  const el = $('#queues');
+  el.hidden = queues.length < 2;
+  el.innerHTML = queues.map(x => `<a href="#${esc(view)}" data-q="${esc(x.id)}"${cur && x.id === cur.id ? ' aria-current="page"' : ''}>${esc(x.name)}</a>`).join('');
+  $('#qname').textContent = cur ? cur.name : '';
+}
 $('#f-pass').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('#name').value.trim().slice(0, 40), code = $('#pass').value.trim();
   if (!name || !code) return;
   const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Checking…';
   try {
-    pass = code;
-    const ok = await rpc('dq_check', {});
-    if (!ok) { pass = ''; $('#gate-note').textContent = "That passcode isn't right. Ask whoever runs the queue."; return; }
-    me = name; store.set('dq-name', me); store.set('dq-pass', pass); enter();
-  } catch (err) { pass = ''; $('#gate-note').textContent = "Couldn't reach the queue: " + err.message; }
+    const q = await join(code);
+    if (!q) { $('#gate-note').textContent = "That passcode isn't right. Ask whoever runs the queue."; return; }
+    me = name; store.set('dq-name', me); enter();
+  } catch (err) { $('#gate-note').textContent = "Couldn't reach the queue: " + err.message; }
   finally { b.disabled = false; b.textContent = 'Enter'; }
 });
 
 async function enter() {
   $('#gate').hidden = true; $('#app').hidden = false; $('#add').hidden = false;
-  $('#who').textContent = me;
+  $('#who').textContent = me; renderQueues();
   await loadAll();
   if (!started) { started = true; subscribe(); }
 }
-function signOut() { store.set('dq-pass', ''); pass = ''; closeSheet(); showGate('Signed out. Come back soon.'); }
+function signOut() { const name = cur ? cur.name : ''; forget(); closeSheet();
+  if (cur) { toast('Left ' + name + ' on this phone'); switchTo(cur.id); } else showGate('Signed out. Come back soon.'); }
 
 /* ---------- data ---------- */
 async function loadAll() {
@@ -181,18 +199,22 @@ function crew() { openId = null; form = null;
   openSheet(`<div id="crew-sheet"><h2>The crew</h2>
   <p class="meta">Anyone with the link and the passcode can join. They enter their own name, which is how their votes and takes show up.</p>
   ${people.length ? `<p>${people.map(p => `<span class="chip">${esc(p)}</span>`).join(' ')}</p>` : ''}
-  <div class="row"><span class="k">Invite a friend</span><button type="button" id="copylink">Copy the app link</button><span class="sample">Then text them the passcode.</span></div>
+  <div class="sec"><span class="k">Queues on this phone</span>
+   <div class="tog" style="margin-top:6px">${queues.map(x => `<button type="button" data-q="${esc(x.id)}" aria-pressed="${x.id === cur?.id}">${esc(x.name)}</button>`).join('')}</div>
+   <form id="f-join" class="row"><label for="join-pass">Open another queue with its passcode</label><input id="join-pass" type="password" autocomplete="off" placeholder="Passcode"><button type="submit" style="justify-self:start">Open queue</button></form></div>
+  <div class="row"><span class="k">Invite someone to ${esc(cur?.name || 'this queue')}</span><button type="button" id="copylink">Copy the app link</button><span class="sample">Then text them this queue's passcode. They'll only see this queue.</span></div>
   <form id="f-me" class="sec"><div class="row"><label for="me-name">Your name</label><input id="me-name" maxlength="40" value="${esc(me)}"></div><button type="submit">Save name</button>
   <p class="sample">Changing your name starts fresh votes under the new name.</p></form>
-  <div class="acts"><button class="ghost" id="signout">Sign out on this phone</button><button class="ghost" data-close>Close</button></div></div>`); }
+  <div class="acts"><button class="ghost" id="signout">Leave ${esc(cur?.name || 'queue')} on this phone</button><button class="ghost" data-close>Close</button></div></div>`); }
 
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   if (e.target === $('#ov')) { closeSheet(); return; }
-  const b = e.target.closest('button,[data-open]'); if (!b) return; const d = b.dataset;
+  const b = e.target.closest('button,[data-open],[data-q]'); if (!b) return; const d = b.dataset;
   if (b.id === 'add') return editor(null);
   if (b.id === 'crew') return crew();
   if (b.id === 'signout') return signOut();
+  if (d.q) { e.preventDefault(); if (!cur || d.q !== cur.id) switchTo(d.q); else if ($('#ov').classList.contains('on')) closeSheet(); return; }
   if (b.id === 'copylink') { try { await navigator.clipboard.writeText(location.origin + location.pathname); toast('Link copied'); } catch { toast(location.origin + location.pathname); } return; }
   if (b.id === 'summon' || 'summon' in d) return summon();
   if (d.open) return detail(d.open);
@@ -213,6 +235,8 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('submit', async e => {
   if (e.target.id === 'f') return save(e);
+  if (e.target.id === 'f-join') { e.preventDefault(); const code = $('#join-pass').value.trim(); if (!code) return;
+    try { const q = await join(code); if (!q) { toast("That passcode isn't right."); return; } toast('Opened ' + q.name); switchTo(q.id); } catch (err) { toast("Couldn't reach the queue: " + err.message); } return; }
   if (e.target.id === 'f-me') { e.preventDefault(); const n = $('#me-name').value.trim().slice(0, 40); if (!n) return;
     me = n; store.set('dq-name', me); $('#who').textContent = me; toast('Name saved'); render(); crew(); }
 });

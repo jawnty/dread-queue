@@ -99,3 +99,6 @@ textarea{min-height:84px;resize:vertical}
 body{padding-bottom:env(safe-area-inset-bottom)}
 .fab{bottom:calc(20px + env(safe-area-inset-bottom))}
 [hidden]{display:none!important}
+.qname{margin:4px 0 0;font-size:13px;font-weight:800;color:var(--bulb)}
+.qtabs{position:static;background:none;padding-top:10px}
+.qtabs a[aria-current=page]{background:var(--red2);border-color:var(--red);color:#fff}

@@ -31,7 +31,8 @@
 
 <!-- app -->
 <div class="wrap" id="app" hidden>
- <header><h1 class="logo">Dread <b>Queue</b></h1><div class="who"><span id="who"></span><button id="crew">Crew</button></div></header>
+ <header><div><h1 class="logo">Dread <b>Queue</b></h1><p class="qname" id="qname"></p></div><div class="who"><span id="who"></span><button id="crew">Crew</button></div></header>
+ <nav class="tabs qtabs" id="queues" aria-label="Queues" hidden></nav>
  <section class="marquee" id="mq" aria-live="polite"><div class="empty"><h3>Lights going down…</h3>Loading your queue.</div></section>
  <nav class="tabs" id="tabs" aria-label="Lists">
   <a href="#queue" data-v="queue">Up next <span id="n-queue">0</span></a>
