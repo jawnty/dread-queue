@@ -55,12 +55,7 @@ async function join(code) {
   cur = queues.find(x => x.id === q.id); saveQueues(); return q;
 }
 function switchTo(id) { cur = queues.find(x => x.id === id) || cur; pass = cur.pass; saveQueues(); movies = []; loaded = false; closeSheet(); renderQueues(); if (location.hash) location.hash = ''; render(); loadAll(); }
-function renderQueues() {
-  const el = $('#queues');
-  el.hidden = queues.length < 2;
-  el.innerHTML = queues.map(x => `<a href="#" data-q="${esc(x.id)}"${cur && x.id === cur.id ? ' aria-current="page"' : ''}>${esc(x.name)}</a>`).join('');
-  $('#qname').textContent = cur && queues.length < 2 ? cur.name : '';
-}
+function renderQueues() { $('#qname').textContent = cur ? cur.name : 'Queue'; }
 $('#f-pass').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('#name').value.trim().slice(0, 40), code = $('#pass').value.trim();
@@ -75,7 +70,7 @@ $('#f-pass').addEventListener('submit', async e => {
 });
 async function enter() {
   $('#gate').hidden = true; $('#app').hidden = false;
-  $('#who').textContent = me; renderQueues(); route();
+  renderQueues(); route();
   await loadAll();
   if (!started) { started = true; setInterval(() => { if (!document.hidden && pass) loadAll(); }, 15000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden && pass) loadAll(); }); }
@@ -295,37 +290,34 @@ function links(m) { const x = m.meta || {}; const t = encodeURIComponent(m.title
     ${a('https://www.rottentomatoes.com/search?search=' + t, 'Rotten Tomatoes')}${a('https://letterboxd.com/search/' + t + '/', 'Letterboxd')}
     ${x.tmdb ? a(TM.tmdbUrl(x.tmdb), 'TMDB') : ''}${okUrl(m.trailer) ? '' : a('https://www.youtube.com/results?search_query=' + t + '%20trailer', 'Find trailer')}</div>`; }
 
-/* ---------- crew sheet: queues, invite, name, sign out ---------- */
+/* ---------- queue switcher ---------- */
 function openSheet(html) { $('#sheet').innerHTML = html; $('#ov').classList.add('on'); document.body.style.overflow = 'hidden'; }
 function closeSheet() { $('#ov').classList.remove('on'); document.body.style.overflow = ''; }
-function crew() {
-  openSheet(`<h2>The crew</h2>
-  <div class="row"><span class="k">Queues on this phone</span>
-   <div class="tog">${queues.map(x => `<button type="button" data-q="${esc(x.id)}" aria-pressed="${x.id === cur?.id}">${esc(x.name)}</button>`).join('')}</div></div>
-  <form id="f-join" class="row"><label for="join-pass">Open another queue with its passcode</label><input id="join-pass" type="password" autocomplete="off" placeholder="Passcode"><button type="submit" style="justify-self:start">Open queue</button></form>
-  <div class="row sec"><span class="k">Invite someone to ${esc(cur?.name || 'this queue')}</span><button type="button" id="copylink">Copy the app link</button><span class="sample">Then text them this queue's passcode. They'll only see this queue.</span></div>
-  <form id="f-me" class="row sec"><label for="me-name">Your name</label><input id="me-name" maxlength="40" value="${esc(me)}"><button type="submit" style="justify-self:start">Save name</button></form>
-  <div class="acts"><button class="ghost" id="signout">Leave ${esc(cur?.name || 'queue')} on this phone</button><button class="ghost" data-close>Close</button></div>`); }
-
+function switcher() {
+  openSheet(`<h2>Your queues</h2>
+  <div class="qlist">${queues.map(x => `<button type="button" class="qrow" data-q="${esc(x.id)}" aria-pressed="${x.id === cur?.id}"><span>${esc(x.name)}</span>${x.id === cur?.id ? '<span class="cur">Open</span>' : ''}</button>`).join('')}</div>
+  <form id="f-join" class="joinrow"><input id="join-pass" type="password" autocomplete="off" placeholder="Passcode for another queue" aria-label="Passcode for another queue"><button type="submit">Add</button></form>
+  <p class="foot"><button type="button" class="linkish" id="copylink">Copy app link</button> · <button type="button" class="linkish" id="rename">You're ${esc(me)}</button> · <button type="button" class="linkish" id="signout">Forget this queue</button></p>`); }
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   if (e.target === $('#ov')) return closeSheet();
   const b = e.target.closest('button,[data-q]'); if (!b) return; const d = b.dataset;
-  if (d.q) { e.preventDefault(); if (!cur || d.q !== cur.id) switchTo(d.q); else closeSheet(); return; }
+  if (d.q) { e.preventDefault(); if (!cur || d.q !== cur.id) { switchTo(d.q); toast('Switched to ' + cur.name); } else closeSheet(); return; }
   if (d.toggle) return toggleWatched(d.toggle);
   if (d.add) return addFrom(d.add, b);
   if (d.remove) { if (d.sure) { await remove(d.remove); location.hash = ''; } else { d.sure = '1'; b.textContent = 'Tap again to remove'; b.classList.add('pri'); } return; }
   if (b.id === 'back') { location.hash = ''; return; }
-  if (b.id === 'crew') return crew();
+  if (b.id === 'qswitch') return switcher();
+  if (b.id === 'rename') { const f = document.createElement('form'); f.id = 'f-me'; f.className = 'joinrow'; f.innerHTML = `<input id="me-name" maxlength="40" value="${esc(me)}" aria-label="Your name"><button type="submit">Save</button>`; b.closest('.foot').replaceWith(f); $('#me-name').focus(); return; }
   if (b.id === 'signout') return signOut();
   if (b.id === 'copylink') { try { await navigator.clipboard.writeText(location.origin + location.pathname); toast('Link copied'); } catch { toast(location.origin + location.pathname); } return; }
   if ('close' in d) return closeSheet();
 });
 document.addEventListener('submit', async e => {
   if (e.target.id === 'f-join') { e.preventDefault(); const code = $('#join-pass').value.trim(); if (!code) return;
-    try { const q = await join(code); if (!q) { toast("That passcode isn't right."); return; } toast('Opened ' + q.name); switchTo(q.id); } catch (err) { toast("Couldn't reach the queue: " + err.message); } return; }
+    try { const q = await join(code); if (!q) { toast("That passcode isn't right."); return; } switchTo(q.id); toast('Added ' + q.name); } catch (err) { toast("Couldn't reach the queue: " + err.message); } return; }
   if (e.target.id === 'f-me') { e.preventDefault(); const n = $('#me-name').value.trim().slice(0, 40); if (!n) return;
-    me = n; store.set('dq-name', me); $('#who').textContent = me; toast('Name saved'); closeSheet(); }
+    me = n; store.set('dq-name', me); toast('Name saved'); closeSheet(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#ov').classList.contains('on')) closeSheet(); });
 $('#s-q').addEventListener('input', e => { clearTimeout(searchT); const v = e.target.value; searchT = setTimeout(() => runSearch(v), TM.ytId(v) ? 0 : 300); });
