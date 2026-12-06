@@ -165,3 +165,5 @@ header{align-items:center}
 .joinrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:6px 0 16px}
 .foot{font-size:14px;color:var(--mut);text-align:center;margin:8px 0 0}
 .foot .linkish{font-size:14px;color:var(--mut);text-decoration:underline;text-underline-offset:3px}
+#oops{position:fixed;left:16px;right:16px;bottom:24px;z-index:50;background:#2b1d1f;border:1px solid var(--red);border-radius:14px;padding:14px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+#oops p{margin:0}
