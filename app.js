@@ -85,6 +85,7 @@ async function loadAll() {
   try { d = await rpc('dq_load', {}); } catch (err) { if (pass) $('#status').textContent = "Couldn't load the queue. It will keep trying."; return; }
   if (drag) return;
   movies = (d.movies || []).map(m => ({ ...m, meta: (m.meta && typeof m.meta === 'object') ? m.meta : {} }));
+  if (d.queue && cur && cur.name !== d.queue) { cur.name = d.queue; saveQueues(); renderQueues(); }
   loaded = true; $('#status').textContent = '';
   render(); renderPageActions(); backfill();
 }
@@ -296,8 +297,21 @@ function closeSheet() { $('#ov').classList.remove('on'); document.body.style.ove
 function switcher() {
   openSheet(`<h2>Your queues</h2>
   <div class="qlist">${queues.map(x => `<button type="button" class="qrow" data-q="${esc(x.id)}" aria-pressed="${x.id === cur?.id}"><span>${esc(x.name)}</span>${x.id === cur?.id ? '<span class="cur">Open</span>' : ''}</button>`).join('')}</div>
-  <form id="f-join" class="joinrow"><input id="join-pass" type="password" autocomplete="off" placeholder="Passcode for another queue" aria-label="Passcode for another queue"><button type="submit">Add</button></form>
+  <div class="acts qacts"><button type="button" id="newq">+ New queue</button><button type="button" id="renq">Rename ${esc(cur?.name || 'queue')}</button></div>
+  <div id="qform"></div>
+  <form id="f-join" class="joinrow"><input id="join-pass" type="password" autocomplete="off" placeholder="Have a passcode? Enter it here" aria-label="Passcode for another queue"><button type="submit">Open</button></form>
   <p class="foot"><button type="button" class="linkish" id="copylink">Copy app link</button> · <button type="button" class="linkish" id="rename">You're ${esc(me)}</button> · <button type="button" class="linkish" id="signout">Forget this queue</button></p>`); }
+function queueForm(kind) {
+  $('#qform').innerHTML = kind === 'new'
+    ? `<form id="f-newq" class="qbox"><label class="k" for="nq-name">Name for the new queue</label><input id="nq-name" maxlength="40" placeholder="e.g. Halloween marathon" required>
+       <label class="k" for="nq-pass">Its passcode (share it with whoever should see this queue)</label><input id="nq-pass" autocomplete="off" minlength="4" maxlength="60" placeholder="At least 4 characters" required>
+       <div class="acts"><button class="pri" type="submit">Create queue</button><button type="button" class="ghost" id="qcancel">Cancel</button></div></form>`
+    : `<form id="f-renq" class="qbox"><label class="k" for="rq-name">New name</label><input id="rq-name" maxlength="40" value="${esc(cur?.name || '')}" required>
+       <div class="acts"><button class="pri" type="submit">Save name</button><button type="button" class="ghost" id="qcancel">Cancel</button></div></form>`;
+  $('#qform input').focus();
+}
+const sqlHint = err => /dq_create_queue|dq_rename_queue|function/i.test(err.message) ? 'Run the latest database update first (update-3-queues.sql).' : err.message;
+
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   if (e.target === $('#ov')) return closeSheet();
@@ -308,12 +322,23 @@ document.addEventListener('click', async e => {
   if (d.remove) { if (d.sure) { await remove(d.remove); location.hash = ''; } else { d.sure = '1'; b.textContent = 'Tap again to remove'; b.classList.add('pri'); } return; }
   if (b.id === 'back') { location.hash = ''; return; }
   if (b.id === 'qswitch') return switcher();
+  if (b.id === 'newq') return queueForm('new');
+  if (b.id === 'renq') return queueForm('rename');
+  if (b.id === 'qcancel') { $('#qform').innerHTML = ''; return; }
   if (b.id === 'rename') { const f = document.createElement('form'); f.id = 'f-me'; f.className = 'joinrow'; f.innerHTML = `<input id="me-name" maxlength="40" value="${esc(me)}" aria-label="Your name"><button type="submit">Save</button>`; b.closest('.foot').replaceWith(f); $('#me-name').focus(); return; }
   if (b.id === 'signout') return signOut();
   if (b.id === 'copylink') { try { await navigator.clipboard.writeText(location.origin + location.pathname); toast('Link copied'); } catch { toast(location.origin + location.pathname); } return; }
   if ('close' in d) return closeSheet();
 });
 document.addEventListener('submit', async e => {
+  if (e.target.id === 'f-newq') { e.preventDefault(); const name = $('#nq-name').value.trim(), code = $('#nq-pass').value.trim(); if (!name || !code) return;
+    const btn = e.target.querySelector('.pri'); btn.disabled = true; btn.textContent = 'Creating…';
+    try { const q = await rpc('dq_create_queue', { new_name: name, new_pass: code });
+      queues = queues.filter(x => x.id !== q.id).concat({ id: q.id, name: q.name, pass: code }); switchTo(q.id); toast('Created ' + q.name + '. Share its passcode to invite people.'); }
+    catch (err) { toast(sqlHint(err)); btn.disabled = false; btn.textContent = 'Create queue'; } return; }
+  if (e.target.id === 'f-renq') { e.preventDefault(); const name = $('#rq-name').value.trim(); if (!name) return;
+    try { const q = await rpc('dq_rename_queue', { new_name: name }); cur.name = q.name; queues = queues.map(x => x.id === q.id ? { ...x, name: q.name } : x); cur = queues.find(x => x.id === q.id); saveQueues(); renderQueues(); closeSheet(); toast('Renamed to ' + q.name); }
+    catch (err) { toast(sqlHint(err)); } return; }
   if (e.target.id === 'f-join') { e.preventDefault(); const code = $('#join-pass').value.trim(); if (!code) return;
     try { const q = await join(code); if (!q) { toast("That passcode isn't right."); return; } switchTo(q.id); toast('Added ' + q.name); } catch (err) { toast("Couldn't reach the queue: " + err.message); } return; }
   if (e.target.id === 'f-me') { e.preventDefault(); const n = $('#me-name').value.trim().slice(0, 40); if (!n) return;

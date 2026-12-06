@@ -167,3 +167,6 @@ header{align-items:center}
 .foot .linkish{font-size:14px;color:var(--mut);text-decoration:underline;text-underline-offset:3px}
 #oops{position:fixed;left:16px;right:16px;bottom:24px;z-index:50;background:#2b1d1f;border:1px solid var(--red);border-radius:14px;padding:14px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
 #oops p{margin:0}
+.qacts{margin:-4px 0 10px}
+.qbox{display:grid;gap:8px;background:var(--s2);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 14px}
+.qbox .acts{margin-top:4px}
